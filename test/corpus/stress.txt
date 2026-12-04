@@ -1,0 +1,948 @@
+==================
+Feature-dense Common Lisp program
+==================
+;;;; A deliberately feature-dense Common Lisp program.
+;;;; Run with: sbcl --script examples/stress.lisp
+
+(defpackage #:stress-lab
+  (:use #:cl)
+  (:export #:run-demo))
+
+(in-package #:stress-lab)
+
+#| Nested comments are legal Common Lisp reader syntax:
+   #| this inner note is ignored too |#
+   and so is the rest of this comment. |#
+
+(define-condition search-limit (error)
+  ((limit :initarg :limit :reader search-limit-value))
+  (:report (lambda (condition stream)
+             (format stream "Search exceeded ~d states."
+                     (search-limit-value condition)))))
+
+(defstruct (edge (:constructor make-edge (from to cost &optional (label ""))))
+  (from nil :type symbol :read-only t)
+  (to nil :type symbol :read-only t)
+  (cost 0 :type integer :read-only t)
+  (label "" :type string :read-only t))
+
+(defparameter *graph*
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (edge (list (make-edge 'start 'alpha 4 "🧭")
+                        (make-edge 'start 'beta 2 "β")
+                        (make-edge 'alpha 'gamma 3)
+                        (make-edge 'beta 'gamma 1)
+                        (make-edge 'beta 'delta 7)
+                        (make-edge 'gamma 'finish 2)
+                        (make-edge 'delta 'finish 1)))
+      (push edge (gethash (edge-from edge) table)))
+    table)
+  "Adjacency table for the tiny weighted search problem.")
+
+(defconstant +infinity+ most-positive-fixnum)
+(defparameter *audit-log* (make-array 0 :adjustable t :fill-pointer 0))
+
+(defmacro with-audit ((tag) &body body)
+  "Record entry and exit, preserving all values returned by BODY."
+  `(let ((,tag (quote ,tag)))
+     (vector-push-extend (list :enter ,tag (get-universal-time)) *audit-log*)
+     (unwind-protect (progn ,@body)
+       (vector-push-extend (list :leave ,tag (get-universal-time)) *audit-log*))))
+
+(defmacro do-edges ((edge node) &body body)
+  `(dolist (,edge (gethash ,node *graph*))
+     ,@body))
+
+(defun dijkstra (source destination &key (max-states 1000))
+  "Return the shortest path and cost; exercise loops, local functions and conditions."
+  (with-audit (shortest-path)
+    (let ((distance (make-hash-table :test #'eq))
+          (previous (make-hash-table :test #'eq))
+          (frontier (list source))
+          (visited 0))
+      (setf (gethash source distance) 0)
+      (labels ((path-to (node)
+                 (loop for cursor = node then (gethash cursor previous)
+                       while cursor
+                       collect cursor into reversed
+                       finally (return (nreverse reversed))))
+               (relax (candidate edge)
+                 (let ((new-distance (+ (gethash candidate distance +infinity+)
+                                        (edge-cost edge))))
+                   (when (< new-distance (gethash (edge-to edge) distance +infinity+))
+                     (setf (gethash (edge-to edge) distance) new-distance
+                           (gethash (edge-to edge) previous) candidate)
+                     (pushnew (edge-to edge) frontier :test #'eq)))))
+        (loop while frontier
+              for current = (reduce (lambda (best node)
+                                      (if (< (gethash node distance +infinity+)
+                                             (gethash best distance +infinity+))
+                                          node best))
+                                    frontier)
+              do (setf frontier (delete current frontier :test #'eq))
+                 (incf visited)
+                 (when (> visited max-states)
+                   (error 'search-limit :limit max-states))
+                 (when (eq current destination)
+                   (return-from dijkstra
+                     (values (path-to destination)
+                             (gethash destination distance)
+                             visited)))
+                 (do-edges (edge current) (relax current edge)))
+        (values nil +infinity+ visited)))))
+
+(defun parse-command (text)
+  (let ((*read-eval* nil))
+    (with-input-from-string (input text)
+      (let ((form (read input nil :eof)))
+        (when (eq form :eof)
+          (error "Expected a command, got end of input."))
+        form))))
+
+(defun classify-command (command)
+  (typecase command
+    ((cons (eql route) cons)
+     (destructuring-bind (route from to &key (limit 1000)) command
+       (declare (ignore route))
+       (multiple-value-bind (path cost visited)
+           (dijkstra from to :max-states limit)
+         (list :path path :cost cost :visited visited))))
+    (string (list :message command))
+    (integer (list :constant command))
+    (t (error "Unsupported command: ~s" command))))
+
+(defun demonstrate-reader-syntax ()
+  (let* ((quoted '(alpha . omega))
+         (function #'1+)
+         (template `(route ,(car quoted) ,@(list 'finish) :limit ,(+ 2 3)))
+         (matrix #2A((1 2 3) (4 5 6)))
+         (radix #16rFF)
+         (bits #*101101)
+         (path #P"/tmp/common-lisp/"))
+    (declare (ignore matrix bits path))
+    (list :quoted quoted
+          :function-result (funcall function radix)
+          :template template
+          :character #\Newline
+          :read-time-constant #.(+ 20 22))))
+
+(defun run-demo ()
+  (handler-case
+      (let* ((command (parse-command "(route start finish :limit 50)"))
+             (result (classify-command command)))
+        (format t "Command: ~s~%" command)
+        (format t "Result:  ~s~%" result)
+        (format t "Reader:  ~s~%" (demonstrate-reader-syntax))
+        (format t "Audit events: ~d~%" (length *audit-log*))
+        ;; A dotted list, vector literal, complex number and escaped symbol.
+        (let ((pair '(left . right))
+              (values-vector #(1 2 3))
+              (complex-value #C(3 4))
+              (odd-name '|symbol with spaces|))
+          (format t "Extras: ~s ~s ~s ~s~%"
+                  pair values-vector complex-value odd-name))
+        result)
+    (search-limit (condition)
+      (format *error-output* "Limit condition: ~a~%" condition)
+      (values :limited (search-limit-value condition)))
+    (error (condition)
+      (format *error-output* "Unexpected error: ~a~%" condition)
+      (error condition))))
+
+(run-demo)
+---
+
+(source_file
+  (line_comment)
+  (line_comment)
+  (list
+    (symbol)
+    (dispatch_macro
+      (symbol))
+    (list
+      (keyword)
+      (dispatch_macro
+        (symbol)))
+    (list
+      (keyword)
+      (dispatch_macro
+        (symbol))))
+  (list
+    (symbol)
+    (dispatch_macro
+      (symbol)))
+  (block_comment
+    (block_comment))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol))
+    (list
+      (list
+        (symbol)
+        (keyword)
+        (keyword)
+        (keyword)
+        (symbol)))
+    (list
+      (keyword)
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (symbol))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (list
+            (symbol)
+            (symbol))))))
+  (list
+    (symbol)
+    (list
+      (symbol)
+      (list
+        (keyword)
+        (symbol)
+        (list
+          (symbol)
+          (symbol)
+          (symbol)
+          (symbol)
+          (list
+            (symbol)
+            (string)))))
+    (list
+      (symbol)
+      (symbol)
+      (keyword)
+      (symbol)
+      (keyword)
+      (symbol))
+    (list
+      (symbol)
+      (symbol)
+      (keyword)
+      (symbol)
+      (keyword)
+      (symbol))
+    (list
+      (symbol)
+      (number)
+      (keyword)
+      (symbol)
+      (keyword)
+      (symbol))
+    (list
+      (symbol)
+      (string)
+      (keyword)
+      (symbol)
+      (keyword)
+      (symbol)))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol)
+      (list
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (keyword)
+            (function_quote
+              (symbol)))))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number)
+              (string
+                (string_content)))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number)
+              (string
+                (string_content)))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number))
+            (list
+              (symbol)
+              (quote
+                (symbol))
+              (quote
+                (symbol))
+              (number))))
+        (list
+          (symbol)
+          (symbol)
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol))
+            (symbol))))
+      (symbol))
+    (string
+      (string_content)))
+  (list
+    (symbol)
+    (symbol)
+    (symbol))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol)
+      (number)
+      (keyword)
+      (symbol)
+      (keyword)
+      (number)))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (list
+        (symbol))
+      (symbol)
+      (symbol))
+    (string
+      (string_content))
+    (quasiquote
+      (list
+        (symbol)
+        (list
+          (list
+            (unquote
+              (symbol))
+            (list
+              (symbol)
+              (unquote
+                (symbol)))))
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (keyword)
+            (unquote
+              (symbol))
+            (list
+              (symbol)))
+          (symbol))
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (unquote_splicing
+              (symbol)))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (keyword)
+              (unquote
+                (symbol))
+              (list
+                (symbol)))
+            (symbol))))))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (list
+        (symbol)
+        (symbol))
+      (symbol)
+      (symbol))
+    (quasiquote
+      (list
+        (symbol)
+        (list
+          (unquote
+            (symbol))
+          (list
+            (symbol)
+            (unquote
+              (symbol))
+            (symbol)))
+        (unquote_splicing
+          (symbol)))))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol)
+      (symbol)
+      (symbol)
+      (list
+        (symbol)
+        (number)))
+    (string
+      (string_content))
+    (list
+      (symbol)
+      (list
+        (symbol))
+      (list
+        (symbol)
+        (list
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (keyword)
+              (function_quote
+                (symbol))))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (keyword)
+              (function_quote
+                (symbol))))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol)))
+          (list
+            (symbol)
+            (number)))
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (symbol)
+            (symbol))
+          (number))
+        (list
+          (symbol)
+          (list
+            (list
+              (symbol)
+              (list
+                (symbol))
+              (list
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (list
+                  (symbol)
+                  (symbol)
+                  (symbol))
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (symbol)
+                (list
+                  (symbol)
+                  (list
+                    (symbol)
+                    (symbol)))))
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (symbol))
+              (list
+                (symbol)
+                (list
+                  (list
+                    (symbol)
+                    (list
+                      (symbol)
+                      (list
+                        (symbol)
+                        (symbol)
+                        (symbol)
+                        (symbol))
+                      (list
+                        (symbol)
+                        (symbol)))))
+                (list
+                  (symbol)
+                  (list
+                    (symbol)
+                    (symbol)
+                    (list
+                      (symbol)
+                      (list
+                        (symbol)
+                        (symbol))
+                      (symbol)
+                      (symbol)))
+                  (list
+                    (symbol)
+                    (list
+                      (symbol)
+                      (list
+                        (symbol)
+                        (symbol))
+                      (symbol))
+                    (symbol)
+                    (list
+                      (symbol)
+                      (list
+                        (symbol)
+                        (symbol))
+                      (symbol))
+                    (symbol))
+                  (list
+                    (symbol)
+                    (list
+                      (symbol)
+                      (symbol))
+                    (symbol)
+                    (keyword)
+                    (function_quote
+                      (symbol)))))))
+          (list
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol)
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (list
+                  (symbol)
+                  (symbol))
+                (list
+                  (symbol)
+                  (list
+                    (symbol)
+                    (list
+                      (symbol)
+                      (symbol)
+                      (symbol)
+                      (symbol))
+                    (list
+                      (symbol)
+                      (symbol)
+                      (symbol)
+                      (symbol)))
+                  (symbol)
+                  (symbol)))
+              (symbol))
+            (symbol)
+            (list
+              (symbol)
+              (symbol)
+              (list
+                (symbol)
+                (symbol)
+                (symbol)
+                (keyword)
+                (function_quote
+                  (symbol))))
+            (list
+              (symbol)
+              (symbol))
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (symbol)
+                (symbol))
+              (list
+                (symbol)
+                (quote
+                  (symbol))
+                (keyword)
+                (symbol)))
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (symbol)
+                (symbol))
+              (list
+                (symbol)
+                (symbol)
+                (list
+                  (symbol)
+                  (list
+                    (symbol)
+                    (symbol))
+                  (list
+                    (symbol)
+                    (symbol)
+                    (symbol))
+                  (symbol))))
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (symbol))
+              (list
+                (symbol)
+                (symbol)
+                (symbol))))
+          (list
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol))))))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol))
+    (list
+      (symbol)
+      (list
+        (list
+          (symbol)
+          (symbol)))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (symbol))
+        (list
+          (symbol)
+          (list
+            (list
+              (symbol)
+              (list
+                (symbol)
+                (symbol)
+                (symbol)
+                (keyword))))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol)
+              (keyword))
+            (list
+              (symbol)
+              (string
+                (string_content))))
+          (symbol)))))
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol))
+    (list
+      (symbol)
+      (symbol)
+      (list
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (symbol))
+          (symbol))
+        (list
+          (symbol)
+          (list
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol)
+            (list
+              (symbol)
+              (number)))
+          (symbol)
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol)))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol)
+              (symbol))
+            (list
+              (symbol)
+              (symbol)
+              (symbol)
+              (keyword)
+              (symbol))
+            (list
+              (symbol)
+              (keyword)
+              (symbol)
+              (keyword)
+              (symbol)
+              (keyword)
+              (symbol)))))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (keyword)
+          (symbol)))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (keyword)
+          (symbol)))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (string
+            (string_content))
+          (symbol)))))
+  (list
+    (symbol)
+    (symbol)
+    (list)
+    (list
+      (symbol)
+      (list
+        (list
+          (symbol)
+          (quote
+            (list
+              (symbol)
+              (dotted_pair
+                (symbol)))))
+        (list
+          (symbol)
+          (function_quote
+            (number))
+          (symbol))
+        (list
+          (symbol)
+          (quasiquote
+            (list
+              (symbol)
+              (unquote
+                (list
+                  (symbol)
+                  (symbol)))
+              (unquote_splicing
+                (list
+                  (symbol)
+                  (quote
+                    (symbol))))
+              (keyword)
+              (unquote
+                (list
+                  (symbol)
+                  (number)
+                  (number))))))
+        (list
+          (symbol)
+          (dispatch_macro
+            (list
+              (list
+                (number)
+                (number)
+                (number))
+              (list
+                (number)
+                (number)
+                (number)))))
+        (list
+          (symbol)
+          (dispatch_macro))
+        (list
+          (symbol)
+          (dispatch_macro))
+        (list
+          (symbol)
+          (pathname_literal
+            (string
+              (string_content)))))
+      (list
+        (symbol)
+        (list
+          (symbol)
+          (symbol)
+          (symbol)
+          (symbol)))
+      (list
+        (symbol)
+        (keyword)
+        (symbol)
+        (keyword)
+        (list
+          (symbol)
+          (symbol)
+          (symbol))
+        (keyword)
+        (symbol)
+        (keyword)
+        (character)
+        (keyword)
+        (read_time_eval
+          (list
+            (symbol)
+            (number)
+            (number))))))
+  (list
+    (symbol)
+    (symbol)
+    (list)
+    (list
+      (symbol)
+      (list
+        (symbol)
+        (list
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (string
+                (string_content))))
+          (list
+            (symbol)
+            (list
+              (symbol)
+              (symbol))))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (symbol))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (symbol))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (list
+            (symbol)))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (list
+            (symbol)
+            (symbol)))
+        (line_comment)
+        (list
+          (symbol)
+          (list
+            (list
+              (symbol)
+              (quote
+                (list
+                  (symbol)
+                  (dotted_pair
+                    (symbol)))))
+            (list
+              (symbol)
+              (vector
+                (number)
+                (number)
+                (number)))
+            (list
+              (symbol)
+              (dispatch_macro
+                (list
+                  (number)
+                  (number))))
+            (list
+              (symbol)
+              (quote
+                (symbol
+                  (escaped_symbol)))))
+          (list
+            (symbol)
+            (symbol)
+            (string
+              (string_content))
+            (symbol)
+            (symbol)
+            (symbol)
+            (symbol)))
+        (symbol))
+      (list
+        (symbol)
+        (list
+          (symbol))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (symbol))
+        (list
+          (symbol)
+          (keyword)
+          (list
+            (symbol)
+            (symbol))))
+      (list
+        (symbol)
+        (list
+          (symbol))
+        (list
+          (symbol)
+          (symbol)
+          (string
+            (string_content))
+          (symbol))
+        (list
+          (symbol)
+          (symbol)))))
+  (list
+    (symbol)))

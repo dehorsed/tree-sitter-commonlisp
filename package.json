@@ -14,7 +14,19 @@
     "test": "tree-sitter test",
     "parse": "tree-sitter parse"
   },
-  "tree-sitter": [{ "scope": "source.lisp", "file-types": ["lisp", "lsp", "cl", "asd"] }],
+  "tree-sitter": [
+    {
+      "scope": "source.lisp",
+      "file-types": [
+        "lisp",
+        "lsp",
+        "cl",
+        "asd"
+      ]
+    }
+  ],
   "license": "MIT",
-  "devDependencies": { "tree-sitter-cli": "^0.25.0" }
+  "devDependencies": {
+    "tree-sitter-cli": "0.26.11"
+  }
 }
