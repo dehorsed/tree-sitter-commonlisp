@@ -1,0 +1,20 @@
+{
+  "name": "tree-sitter-commonlisp",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for Common Lisp",
+  "author": "Daniil Kanelsky <daniil.kanelsky@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dehorsed/tree-sitter-commonlisp.git"
+  },
+  "homepage": "https://github.com/dehorsed/tree-sitter-commonlisp#readme",
+  "main": "grammar.js",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test",
+    "parse": "tree-sitter parse"
+  },
+  "tree-sitter": [{ "scope": "source.lisp", "file-types": ["lisp", "lsp", "cl", "asd"] }],
+  "license": "MIT",
+  "devDependencies": { "tree-sitter-cli": "^0.25.0" }
+}

@@ -1,0 +1,114 @@
+==================
+Nested forms and calls
+==================
+(defun add-one (x) (+ x 1))
+---
+
+(source_file
+  (list
+    (symbol)
+    (symbol)
+    (list
+      (symbol))
+    (list
+      (symbol)
+      (symbol)
+      (number))))
+
+==================
+Quotes and dotted pairs
+==================
+'(a . b) #'print `(,x ,@items)
+---
+
+(source_file
+  (quote
+    (list
+      (symbol)
+      (dotted_pair
+        (symbol))))
+  (function_quote
+    (symbol))
+  (quasiquote
+    (list
+      (unquote
+        (symbol))
+      (unquote_splicing
+        (symbol)))))
+
+==================
+Comments, strings, and characters
+==================
+; line comment
+(format t "hello\n") #| block comment |# #\Space
+---
+
+(source_file
+  (line_comment)
+  (list
+    (symbol)
+    (symbol)
+    (string
+      (string_content)
+      (escape_sequence)))
+  (block_comment)
+  (character))
+
+==================
+Numbers and keywords
+==================
+:key 42 -3/4 1.25e+2 #xFF #b101
+---
+
+(source_file
+  (keyword)
+  (number)
+  (number)
+  (number)
+  (radix_number)
+  (radix_number))
+
+==================
+Reader conditionals and vectors
+==================
+#+sbcl #(1 2 (three)) #-other nil
+---
+
+(source_file
+  (dispatch_macro
+    (symbol))
+  (vector
+    (number)
+    (number)
+    (list
+      (symbol)))
+  (dispatch_macro
+    (symbol))
+  (symbol))
+
+==================
+Packages, characters, and pathnames
+==================
+common-lisp:format #:uninterned #\Newline #P"/tmp/file.lisp"
+---
+
+(source_file
+  (symbol)
+  (dispatch_macro
+    (symbol))
+  (character)
+  (pathname_literal
+    (string
+      (string_content))))
+
+==================
+Nested block comments
+==================
+#| outer #| inner |# outer |# (ok)
+---
+
+(source_file
+  (block_comment
+    (block_comment))
+  (list
+    (symbol)))
